@@ -4,6 +4,7 @@ import data.CSVLoader;
 import data.Location;
 import graph.Graph;
 import algorithms.Dijkstra;
+import algorithms.VogelApproximationMethod;
 import javafx.application.Application;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
@@ -24,7 +25,7 @@ public class UGNavigateApp extends Application {
         locations = loader.loadNodes("/data/nodes.csv");
         graph = loader.loadGraph("/data/edges.csv", locations);
 
-        // UI Controls
+        // UI Controls for shortest path
         ComboBox<String> startBox = new ComboBox<>();
         ComboBox<String> endBox = new ComboBox<>();
         for (Location loc : locations.values()) {
@@ -35,10 +36,28 @@ public class UGNavigateApp extends Application {
         endBox.setEditable(true);
 
         Button findBtn = new Button("Find Shortest Route");
+
+        // --- New UI Controls for VAM input ---
+
+        TextArea supplyInput = new TextArea();
+        supplyInput.setPromptText("Enter supply vector (comma separated), e.g. 7,9,18");
+        supplyInput.setPrefRowCount(1);
+
+        TextArea demandInput = new TextArea();
+        demandInput.setPromptText("Enter demand vector (comma separated), e.g. 5,8,7,14");
+        demandInput.setPrefRowCount(1);
+
+        TextArea costMatrixInput = new TextArea();
+        costMatrixInput.setPromptText("Enter cost matrix rows, each row comma separated. Example:\n19,30,50,10\n70,30,40,60\n40,8,70,20");
+        costMatrixInput.setPrefRowCount(6);
+
+        Button vamBtn = new Button("Run Vogel Approximation Method");
+
         TextArea output = new TextArea();
         output.setEditable(false);
-        output.setPrefHeight(300);
+        output.setPrefHeight(350);
 
+        // Event handler for shortest path button (Dijkstra)
         findBtn.setOnAction(e -> {
             String startLabel = startBox.getValue();
             String endLabel = endBox.getValue();
@@ -94,16 +113,88 @@ public class UGNavigateApp extends Application {
             output.setText(sb.toString());
         });
 
+        // Event handler for VAM button
+        vamBtn.setOnAction(e -> {
+            try {
+                int[] supply = parseVector(supplyInput.getText());
+                int[] demand = parseVector(demandInput.getText());
+                int[][] cost = parseMatrix(costMatrixInput.getText(), supply.length, demand.length);
+
+                VogelApproximationMethod vam = new VogelApproximationMethod(cost, supply, demand);
+                vam.solve();
+
+                int[][] allocation = vam.getAllocation();
+                int totalCost = vam.getTotalCost();
+
+                StringBuilder sb = new StringBuilder("Vogel Approximation Method Result:\n");
+                for (int i = 0; i < allocation.length; i++) {
+                    sb.append("Supplier ").append(i).append(": ");
+                    for (int j = 0; j < allocation[0].length; j++) {
+                        sb.append(allocation[i][j]).append(" ");
+                    }
+                    sb.append("\n");
+                }
+                sb.append("Total transportation cost: ").append(totalCost);
+
+                output.setText(sb.toString());
+            } catch (Exception ex) {
+                output.setText("Error parsing inputs or running VAM:\n" + ex.getMessage());
+            }
+        });
+
+        // Layout setup
+
         HBox inputRow = new HBox(10, new Label("Start:"), startBox, new Label("End:"), endBox, findBtn);
         inputRow.setPadding(new Insets(10));
 
-        VBox root = new VBox(10, inputRow, output);
+        VBox vamInputs = new VBox(5,
+                new Label("VAM Inputs:"),
+                new Label("Supply Vector:"), supplyInput,
+                new Label("Demand Vector:"), demandInput,
+                new Label("Cost Matrix:"), costMatrixInput,
+                vamBtn);
+        vamInputs.setPadding(new Insets(10));
+        vamInputs.setPrefWidth(350);
+
+        VBox mainLeft = new VBox(10, inputRow, output);
+        mainLeft.setPadding(new Insets(10));
+
+        HBox root = new HBox(20, mainLeft, vamInputs);
         root.setPadding(new Insets(10));
 
-        Scene scene = new Scene(root, 800, 450);
-        primaryStage.setTitle("UG Navigate - Project Start!");
+        Scene scene = new Scene(root, 1100, 500);
+        primaryStage.setTitle("UG Navigate - Routing and VAM");
         primaryStage.setScene(scene);
         primaryStage.show();
+    }
+
+    private int[] parseVector(String input) throws Exception {
+        String[] parts = input.trim().split(",");
+        int[] vector = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            vector[i] = Integer.parseInt(parts[i].trim());
+            if (vector[i] < 0) throw new Exception("Supply/demand values must be non-negative");
+        }
+        return vector;
+    }
+
+    private int[][] parseMatrix(String input, int rows, int cols) throws Exception {
+        String[] lines = input.trim().split("\n");
+        if (lines.length != rows) {
+            throw new Exception("Cost matrix row count does not match supply length");
+        }
+        int[][] matrix = new int[rows][cols];
+        for (int r = 0; r < rows; r++) {
+            String[] parts = lines[r].trim().split(",");
+            if (parts.length != cols) {
+                throw new Exception("Cost matrix column count does not match demand length at row " + r);
+            }
+            for (int c = 0; c < cols; c++) {
+                matrix[r][c] = Integer.parseInt(parts[c].trim());
+                if (matrix[r][c] < 0) throw new Exception("Cost matrix values must be non-negative");
+            }
+        }
+        return matrix;
     }
 
     /** Helper method to compute total travel time along the route */
